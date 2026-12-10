@@ -82,6 +82,33 @@ class Store(ctx: Context) {
         return done
     }
 
+    // ---- Uninstall-protection code ----
+    val hasPin: Boolean get() = sp.contains("pinHash")
+
+    var pinFails: Int
+        get() = sp.getInt("pinFails", 0)
+        set(v) { sp.edit().putInt("pinFails", v).apply() }
+
+    var pinBlockedUntil: Long
+        get() = sp.getLong("pinBlockedUntil", 0L)
+        set(v) { sp.edit().putLong("pinBlockedUntil", v).apply() }
+
+    fun setPin(pin: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        sp.edit()
+            .putString("pinSalt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString("pinHash", Base64.encodeToString(hash(pin, salt), Base64.NO_WRAP))
+            .apply()
+    }
+
+    fun checkPin(pin: String): Boolean {
+        val salt = Base64.decode(sp.getString("pinSalt", null) ?: return false, Base64.NO_WRAP)
+        val want = Base64.decode(sp.getString("pinHash", null) ?: return false, Base64.NO_WRAP)
+        return MessageDigest.isEqual(want, hash(pin, salt))
+    }
+
+    fun clearPin() { sp.edit().remove("pinHash").remove("pinSalt").apply() }
+
     private fun write(l: List<Profile>) {
         sp.edit().putString("profiles", JSONArray(l.map { toJson(it) }).toString()).apply()
     }

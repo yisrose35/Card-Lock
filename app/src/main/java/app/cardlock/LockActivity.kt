@@ -2,7 +2,6 @@ package app.cardlock
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.nfc.NfcAdapter
 import android.os.Bundle
 import android.view.Gravity
@@ -10,13 +9,16 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 
-/** Full-screen cover shown over a blocked app. Tapping the right card turns that lock off. */
+/**
+ * Cover shown over a guarded app. Tapping the right card opens THIS app once; it locks again as
+ * soon as you leave it. (Unlocking from inside Card Lock turns the whole lock off instead.)
+ */
 class LockActivity : Activity() {
     private lateinit var store: Store
     private var nfc: NfcAdapter? = null
     private var pkg: String = ""
+    private val satisfied = HashSet<String>()
     private lateinit var icon: ImageView
     private lateinit var title: TextView
     private lateinit var sub: TextView
@@ -54,19 +56,23 @@ class LockActivity : Activity() {
     }
 
     private fun bind() {
-        pkg = intent.getStringExtra("pkg") ?: ""
+        val newPkg = intent.getStringExtra("pkg") ?: ""
+        if (newPkg != pkg) satisfied.clear()
+        pkg = newPkg
         val blockers = store.blockersFor(pkg)
         if (blockers.isEmpty()) { finish(); return }
         val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
         try { icon.setImageDrawable(packageManager.getApplicationIcon(pkg)) } catch (_: Exception) {}
         title.text = "$label is locked"
-        sub.text = "Tap the card for " + blockers.joinToString(" or ") { "\"${it.name}\"" } + " to the back of your phone."
+        val need = blockers.filter { it.id !in satisfied }
+        sub.text = "Tap the card for " + need.joinToString(" and ") { "\"${it.name}\"" } +
+            " to open it once. It locks again when you leave."
         msg.text = if (nfc?.isEnabled == true) "" else "NFC is off. Turn it on in Settings to unlock."
     }
 
     override fun onResume() {
         super.onResume()
-        if (store.blockersFor(pkg).isEmpty()) { finish(); return }
+        if (store.blockersFor(pkg).isEmpty() || Passes.has(pkg)) { finish(); return }
         NfcHelper.start(this, nfc) { onCard(it) }
     }
 
@@ -81,18 +87,20 @@ class LockActivity : Activity() {
     private fun onCard(r: CardResult) {
         val id = r.id
         if (id == null) { msg.text = r.note; return }
-        val unlocked = store.unlockMatching(id)
-        if (unlocked.isEmpty()) {
+        val blockers = store.blockersFor(pkg)
+        val hits = blockers.filter { it.hasCard && store.matches(it, id) }
+        if (hits.isEmpty()) {
             msg.text = "Read ${r.label}. That card isn't linked to a lock guarding this app."
             return
         }
-        Toast.makeText(this, "Unlocked " + unlocked.joinToString { it.name }, Toast.LENGTH_SHORT).show()
-        if (store.blockersFor(pkg).isEmpty()) {
+        hits.forEach { satisfied.add(it.id) }
+        if (blockers.all { it.id in satisfied }) {
+            Passes.grant(pkg)
             packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
             finish()
         } else {
             bind()
-            msg.text = "Still locked by another lock."
+            msg.text = "Good. One more card needed."
         }
     }
 

@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="a11y_desc">Notices when a blocked app opens while Card Lock is on, and covers it with a lock screen. It does not read anything on screen.</string>
+    <string name="a11y_desc">Notices which app is open so a locked app can be covered. If you set a code, it also reads Settings and uninstall screens that mention Card Lock, only to ask for your code first. Nothing is stored or sent anywhere.</string>
 </resources>

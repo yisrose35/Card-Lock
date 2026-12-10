@@ -108,6 +108,8 @@ class MainActivity : Activity() {
             root.put(c, 20)
         }
 
+        protectionCard()
+
         root.put(Ui.label(this, "YOUR LOCKS", 12f, Ui.MUTED, true), 28)
         val profiles = store.all()
         if (profiles.isEmpty()) {
@@ -128,6 +130,31 @@ class MainActivity : Activity() {
             setOnClickListener { checkUpdates(true) }
         }
         root.put(foot, 28)
+    }
+
+    private fun protectionCard() {
+        val c = Ui.card(this)
+        val admin = Protection.isAdmin(this)
+        val on = store.hasPin && admin
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(Ui.label(this, "Uninstall protection", 18f, Ui.TEXT, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(if (on) Ui.chip(this, "ON", Ui.GREEN) else Ui.chip(this, "OFF", Ui.MUTED))
+        c.addView(top)
+        fun pin(mode: String) = startActivity(Intent(this, PinActivity::class.java).putExtra("mode", mode))
+        if (!store.hasPin) {
+            c.put(Ui.label(this, "Set a code. Without it, Card Lock can't be uninstalled or switched off.", 14f, Ui.MUTED), 6)
+            c.put(Ui.button(this, "Set a code") { pin("set") }, 12)
+        } else {
+            if (!admin) {
+                c.put(Ui.label(this, "Your code is set, but Android's uninstall block isn't on yet.", 14f, Ui.AMBER), 6)
+                c.put(Ui.button(this, "Turn on protection") { startActivity(Protection.adminIntent(this)) }, 12)
+            } else {
+                c.put(Ui.label(this, "Card Lock can't be uninstalled or switched off without your code.", 14f, Ui.MUTED), 6)
+            }
+            c.put(Ui.button(this, "Change code", false) { pin("change") }, 12)
+            c.put(Ui.button(this, "Remove code", false) { pin("remove") }, 8)
+        }
+        root.put(c, 20)
     }
 
     private fun profileCard(p: Profile, svc: Boolean): LinearLayout {
