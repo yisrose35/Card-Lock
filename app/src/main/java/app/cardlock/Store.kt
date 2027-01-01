@@ -10,17 +10,20 @@ import java.util.UUID
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/** One lock: a card, the apps it guards, and whether it is currently on. */
+/** One card that opens a lock. Only a salted hash is kept, never the card number. */
+class CardEntry(val salt: String, val hash: String, val label: String)
+
+/** One lock: its cards (any of them opens it), the apps it guards, and whether it is currently on. */
 class Profile(
     val id: String,
     var name: String,
     var apps: Set<String> = emptySet(),
     var locked: Boolean = false,
-    var salt: String? = null,
-    var hash: String? = null,
-    var cardLabel: String? = null,
+    var cards: MutableList<CardEntry> = ArrayList(),
 ) {
-    val hasCard: Boolean get() = hash != null
+    val hasCard: Boolean get() = cards.isNotEmpty()
+    val cardsSummary: String
+        get() = when (cards.size) { 0 -> "No card yet"; 1 -> cards[0].label; else -> "${cards.size} cards" }
 }
 
 /** Everything lives in private app storage. Card numbers are never stored, only a salted hash. */
@@ -57,20 +60,32 @@ class Store(ctx: Context) {
 
     @Synchronized fun delete(id: String) = write(all().filter { it.id != id })
 
-    fun setCard(id: String, r: CardResult) {
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val h = hash(r.id ?: return, salt)
-        update(id) {
-            it.salt = Base64.encodeToString(salt, Base64.NO_WRAP)
-            it.hash = Base64.encodeToString(h, Base64.NO_WRAP)
-            it.cardLabel = r.label
+    /** Adds a card to a lock. Returns false if this card is already on it. */
+    fun addCard(id: String, r: CardResult): Boolean {
+        val fp = r.id ?: return false
+        var added = false
+        update(id) { p ->
+            if (!matches(p, fp)) {
+                val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                p.cards.add(CardEntry(
+                    Base64.encodeToString(salt, Base64.NO_WRAP),
+                    Base64.encodeToString(hash(fp, salt), Base64.NO_WRAP),
+                    r.label
+                ))
+                added = true
+            }
         }
+        return added
     }
 
-    fun matches(p: Profile, fingerprint: String): Boolean {
-        val salt = Base64.decode(p.salt ?: return false, Base64.NO_WRAP)
-        val want = Base64.decode(p.hash ?: return false, Base64.NO_WRAP)
-        return MessageDigest.isEqual(want, hash(fingerprint, salt))
+    fun removeCard(id: String, index: Int) = update(id) { if (index in it.cards.indices) it.cards.removeAt(index) }
+
+    /** True if the tapped card is any one of the lock's cards. */
+    fun matches(p: Profile, fingerprint: String): Boolean = p.cards.any {
+        MessageDigest.isEqual(
+            Base64.decode(it.hash, Base64.NO_WRAP),
+            hash(fingerprint, Base64.decode(it.salt, Base64.NO_WRAP))
+        )
     }
 
     /** Turns off every lock that is on and uses this card. Returns the ones that were turned off. */
@@ -116,7 +131,7 @@ class Store(ctx: Context) {
     private fun toJson(p: Profile) = JSONObject()
         .put("id", p.id).put("name", p.name).put("locked", p.locked)
         .put("apps", JSONArray(p.apps.toList()))
-        .put("salt", p.salt ?: "").put("hash", p.hash ?: "").put("card", p.cardLabel ?: "")
+        .put("cards", JSONArray(p.cards.map { JSONObject().put("salt", it.salt).put("hash", it.hash).put("label", it.label) }))
 
     private fun fromJson(o: JSONObject): Profile {
         val apps = o.optJSONArray("apps")
@@ -125,10 +140,22 @@ class Store(ctx: Context) {
             name = o.optString("name", "Lock"),
             apps = (0 until (apps?.length() ?: 0)).map { apps!!.getString(it) }.toSet(),
             locked = o.optBoolean("locked", false),
-            salt = o.optString("salt", "").ifEmpty { null },
-            hash = o.optString("hash", "").ifEmpty { null },
-            cardLabel = o.optString("card", "").ifEmpty { null },
+            cards = readCards(o),
         )
+    }
+
+    private fun readCards(o: JSONObject): MutableList<CardEntry> {
+        val out = ArrayList<CardEntry>()
+        val a = o.optJSONArray("cards")
+        if (a != null) {
+            for (i in 0 until a.length()) {
+                val c = a.getJSONObject(i)
+                out.add(CardEntry(c.getString("salt"), c.getString("hash"), c.optString("label", "Card")))
+            }
+        } else if (o.optString("hash", "").isNotEmpty()) { // older single-card format
+            out.add(CardEntry(o.optString("salt"), o.optString("hash"), o.optString("card", "Card")))
+        }
+        return out
     }
 
     private fun hash(fp: String, salt: ByteArray): ByteArray =

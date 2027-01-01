@@ -171,7 +171,7 @@ class MainActivity : Activity() {
         )
         c.addView(top)
         val apps = "${p.apps.size} app${if (p.apps.size == 1) "" else "s"}"
-        c.put(Ui.label(this, (p.cardLabel ?: "No card yet") + "  ·  " + apps, 14f, Ui.MUTED), 4)
+        c.put(Ui.label(this, p.cardsSummary + "  ·  " + apps, 14f, Ui.MUTED), 4)
         if (p.locked) {
             c.put(Ui.label(this, "Tap this lock's card to unlock.", 14f, Ui.AMBER), 14)
         } else {

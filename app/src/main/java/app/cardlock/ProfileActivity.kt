@@ -46,9 +46,8 @@ class ProfileActivity : Activity() {
         if (p.locked) {
             if (store.matches(p, rid)) store.update(id) { it.locked = false; msg = "Unlocked." } else msg = "Read ${r.label}. That's not this lock's card."
         } else if (registering) {
-            store.setCard(id, r)
-            registering = false
-            msg = "Saved ${r.label}."
+            msg = if (store.addCard(id, r)) "Added ${r.label}. Tap another card to add it too, or press Done."
+            else "${r.label} is already on this lock."
         } else {
             msg = "Read ${r.label}. " + when {
                 !p.hasCard -> "No card is saved for this lock yet."
@@ -81,15 +80,25 @@ class ProfileActivity : Activity() {
         })
         root.put(et, 8)
 
-        root.put(Ui.label(this, "CARD", 12f, Ui.MUTED, true), 24)
+        root.put(Ui.label(this, "CARDS", 12f, Ui.MUTED, true), 24)
         val cc = Ui.card(this)
-        cc.put(Ui.label(this, p.cardLabel ?: "No card yet", 20f, Ui.TEXT, true))
+        cc.put(Ui.label(this, if (p.cards.size == 1) "1 card" else if (p.cards.isEmpty()) "No card yet" else "${p.cards.size} cards", 20f, Ui.TEXT, true))
+        cc.put(Ui.label(this, "Any one of these opens the lock.", 14f, Ui.MUTED), 4)
+        p.cards.forEachIndexed { i, card ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            row.addView(Ui.label(this, card.label, 16f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Ui.label(this, "Remove", 14f, Ui.RED, true).apply {
+                setPadding(Ui.dp(context, 12), Ui.dp(context, 8), 0, Ui.dp(context, 8))
+                setOnClickListener { store.removeCard(id, i); msg = ""; render() }
+            })
+            cc.put(row, 10)
+        }
         if (registering) {
-            cc.put(Ui.label(this, "Hold the card flat against the back of the phone…", 15f, Ui.GREEN), 10)
-            cc.put(Ui.button(this, "Cancel", false) { registering = false; render() }, 14)
+            cc.put(Ui.label(this, "Hold a card flat against the back of the phone…", 15f, Ui.GREEN), 14)
+            cc.put(Ui.button(this, "Done", false) { registering = false; render() }, 10)
         } else {
-            cc.put(Ui.label(this, "Tap any card anytime to test it.", 14f, Ui.MUTED), 4)
-            cc.put(Ui.button(this, if (p.hasCard) "Replace card" else "Add card") { registering = true; msg = ""; render() }, 14)
+            cc.put(Ui.label(this, "Tap any card anytime to test it.", 14f, Ui.MUTED), 12)
+            cc.put(Ui.button(this, "Add a card") { registering = true; msg = ""; render() }, 10)
         }
         if (msg.isNotEmpty()) cc.put(Ui.label(this, msg, 14f, Ui.AMBER), 12)
         root.put(cc, 8)
