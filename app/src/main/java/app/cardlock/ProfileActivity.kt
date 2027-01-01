@@ -89,7 +89,7 @@ class ProfileActivity : Activity() {
             row.addView(Ui.label(this, card.label, 16f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(Ui.label(this, "Remove", 14f, Ui.RED, true).apply {
                 setPadding(Ui.dp(context, 12), Ui.dp(context, 8), 0, Ui.dp(context, 8))
-                setOnClickListener { store.removeCard(id, i); msg = ""; render() }
+                setOnClickListener { store.removeCard(this@ProfileActivity.id, i); msg = ""; render() }
             })
             cc.put(row, 10)
         }
